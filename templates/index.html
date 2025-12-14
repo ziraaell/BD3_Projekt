@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Congressional Graph</title>
+  <script src="https://unpkg.com/cytoscape@3.30.0/dist/cytoscape.min.js"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='script.js') }}" defer></script>
+  <script src="https://unpkg.com/cytoscape-fcose/dist/cytoscape-fcose.js"></script>
+</head>
+<body>
+
+<div id="loader" class="loader-overlay" style="display:none;">
+  <div class="loader-spinner"></div>
+  <div class="loader-text">Ładuję graf...</div>
+</div>
+
+<div class="layout">
+  
+  <aside id="sidebar">
+    <header>
+      <div class="opis">
+        <h2>Sieć Członków Kongresu USA</h2>
+        <p>Aplikacja do wizualizacji i analizy sieci powiązań między członkami Kongresu USA.</p>
+      </div>
+    </header>
+
+    
+
+  <div class="sidebar-section">
+      <h4>Filtry grafu</h4>
+      <label for="party-filter">Filtr partii:</label>
+      <select id="party-filter">
+        <option value="ALL">Wszyscy</option>
+        <option value="D">Demokraci</option>
+        <option value="R">Republikanie</option>
+      </select>
+
+      <label for="state-filter">Filtr stanów:</label>
+      <select id="state-filter">
+        <option value="ALL">Wszyscy</option>
+        <option value="D">Demokraci</option>
+        <option value="R">Republikanie</option>
+      </select>
+  </div>
+
+  <div class="sidebar-section">
+      <h4>Ego-graf kongresmena</h4>
+      <input id="username-input" type="text" placeholder="np. RepJoshG" list="username-list" autocomplete="off" />
+      <datalist id="username-list"></datalist>
+
+      <div class="buttons-vertical">
+        <button class="btn" id="btn-ego">Rysuj graf</button>
+        <button class="btn" id="btn-reset">Resetuj widok</button>
+      </div>
+  </div>
+
+  <div class="sidebar-section">
+    <h4>Limit krawędzi (rysowanie)</h4>
+
+    <label for="edge-limit">
+      Maksymalna liczba krawędzi do narysowania
+      <span style="font-size:0.8em; color:#666; display:block;">(dotyczy tylko wizualizacji grafu)</span>
+    </label>
+    <input id="edge-limit" type="number" value="400" min="100" max="13300" step="100">
+
+    <small style="font-size:0.8em; color:#666;">
+      Statystyki i analizy liczone są na pełnym grafie.
+    </small>
+  </div>
+
+  <div id="edge-limit-info" style="font-size:0.8em; color:#666; margin-top:-1rem; margin-left: 0.5rem;"></div>
+  <div class="buttons-vertical">
+    <button class="btn" id="btn-full">Rysuj graf</button>
+  </div>
+  
+  <div class="sidebar-section" id="analysis-section">
+    <h4>Analiza grafu:</h4>
+    <p>
+      Porównanie interakcji <strong>wewnątrz / pomiędzy partiami</strong> 
+      oraz <strong>w obrębie / pomiędzy stanami</strong>.
+    </p>
+
+    <button class="btn" id="btn-analysis-refresh">Odśwież analizę</button>
+    <div id="analysis-error" class="analysis-error" style="display:none;"></div>
+    <div id="analysis-content" class="analysis-grid">
+      <div class="analysis-placeholder">
+        Ładuję statystyki interakcji...
+      </div>
+    </div>
+  </div>
+
+  <div class="sidebar-section">
+    <h4>Top influencerzy</h4>
+    <label>Metryka</label>
+
+    <select id="metric-select">
+      <option value="count">Liczba interakcji (degree in)</option>
+      <option value="weight">Suma wag interakcji</option>
+    </select>
+
+    <label>Ile wyników</label>
+    <input id="top-limit" type="number" value="20" min="1" max="200" />
+    <button class="btn" id="btn-top">Pokaż top</button>
+    <div id="top-list" style="margin-top:0.5rem; max-height:220px; overflow:auto; font-size:0.9rem"></div>
+  </div>
+
+  <div class="sidebar-section">
+
+    <h4>Wczytaj pliki CSV</h4>
+    <p>Format plików wymagany przez aplikację:</p>
+
+    <ul>
+      <li><strong>nodes.csv</strong> — nagłówek: username,party,state (np. RepJoshG,D,TX)</li>
+      <li><strong>edges.csv</strong> — nagłówek: src_username,dst_username,weight (weight może być float)</li>
+    </ul>
+
+    <label>nodes.csv</label>
+    <input type="file" id="nodes-file" accept=".csv" />
+
+    <label>edges.csv</label>
+    <input type="file" id="edges-file" accept=".csv" />
+
+    <button class="btn" id="btn-upload">Wczytaj i zaimportuj do Neo4j</button>
+    <div id="upload-status" style="margin-top:0.5rem; font-size:0.9rem"></div>
+    
+  </div>
+
+</aside>
+
+<section id="graph-section">
+  <div id="cy">
+
+    <div id="graph-legend" class="graph-legend">
+
+      <div class="legend-item">
+        <span class="legend-dot dem"></span>
+        <span class="legend-label">Demokraci</span>
+      </div>
+
+      <div class="legend-item">
+        <span class="legend-dot rep"></span>
+        <span class="legend-label">Republikanie</span>
+      </div>
+
+      <div class="legend-item center">
+        <span class="legend-dot center"></span>
+        <span class="legend-label">Wybrany kongresmen (centrum ego‑grafu)</span>
+      </div>
+
+      <div class="legend-item">
+        <span class="legend-line background"></span>
+        <span class="legend-label">Interakcje między członkami tej samej partii</span>
+      </div>
+
+      <div class="legend-item">
+        <span class="legend-line incident"></span>
+        <span class="legend-label">Interakcje między członkami przeciwnych partii</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="log-modal" class="modal" style="display:none;">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Import CSV — logi</div>
+        <div class="modal-subtitle">Logi na żywo podczas przetwarzania plików</div>
+      </div>
+      <button id="log-close" class="modal-close" title="Zamknij">✕</button>
+    </div>
+
+    <pre id="log-output" class="modal-pre"></pre>
+
+    <div class="modal-actions">
+      <button id="btn-reload-after-import" class="btn" type="button">Odśwież graf</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
